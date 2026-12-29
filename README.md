@@ -3,229 +3,252 @@
 ![Project Status](https://img.shields.io/badge/Status-In%20Development-orange?style=for-the-badge)
 ![License](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)
 
-ParallelMinds is a specialized social platform designed to connect individuals based on psychological profiles, shared interests, and life experiences. Unlike generic social networks, ParallelMinds prioritizes mental wellbeing by using a weighted algorithmic engine to group users into "Support Circles," fostering meaningful connections through realtime chat and hyperlocal event participation.
+ParallelMinds is a full-stack mental-health community platform that connects people into hyperlocal **Support Circles** based on clinical assessments (**PHQ-9** and **GAD-7**), shared interests, life transitions, and geographic proximity. Instead of random social feeds, a PostgreSQL + PostGIS matching engine places users into small, compatible groups (within 50 km) with AES-256-GCM encrypted real-time chat, live Redis presence tracking, and curated local events.
 
-The application serves two distinct user bases: the **Client Portal** for users seeking community, and the **Admin Portal** for platform management and event orchestration.
+The application consists of two full-stack portals backed by shared infrastructure:
+* **Client Portal (`client/`)** — Clinical onboarding, automated group placement, encrypted real-time group chat, matched event discovery, event feedback, and support ticketing.
+* **Admin Portal (`admin/`)** — Platform metrics, group & chat moderation, event hosting with automated group matching and real-time broadcasts, support ticket resolution, and account management.
+
+---
 
 ## Table of Contents
 
-* [About the Project](#about-the-project)
-* [Tech Stack](#tech-stack)
-* [Architectural Evolution](#architectural-evolution)
 * [Key Features](#key-features)
-* [The Matching Engines](#the-matching-engines)
-* [Geospatial Infrastructure](#geospatial-infrastructure)
+* [Tech Stack](#tech-stack)
 * [System Architecture](#system-architecture)
+* [Core Engineering Deep Dive](#core-engineering-deep-dive)
+  * [PostGIS Spatial Matching Engines](#1-postgis-spatial-matching-engines)
+  * [AES-256-GCM Chat Encryption](#2-aes-256-gcm-chat-encryption-at-rest)
+  * [Redis Pipelined TTL Presence](#3-redis-pipelined-ttl-presence)
+  * [Transactional Concurrency Control](#4-transactional-concurrency-control)
+  * [MongoDB to PostgreSQL Migration](#5-architectural-evolution-mongodb--postgresql)
+* [Performance & Benchmarks](#performance--benchmarks)
+* [Project Structure](#project-structure)
 * [Getting Started](#getting-started)
 * [Contact](#contact)
 
 ---
 
-## About the Project
+## Key Features
 
-ParallelMinds moves beyond simple social networking by ensuring users are placed in environments that genuinely support their mental health. Users are not matched randomly; they are grouped based on standardized psychological assessments (PHQ-9 and GAD-7), specific life transforming events (e.g., "Job Loss", "Lost someone close"), and precise geolocation.
+### Client Portal
+* **Authentication & Onboarding Flow:** Custom JWT authentication stored in `httpOnly`, `sameSite: 'strict'` cookies. Protected routes verify onboarding status via `/api/auth/authorized`, guiding new users through registration and a mandatory **PHQ-9 / GAD-7**, interests, and life-transitions assessment before entering the platform.
+* **Automated Support Circles:** On login, ungrouped users are automatically matched to the highest-scoring open group within 50 km—or placed into a newly provisioned group centered on their location.
+* **Encrypted Real-Time Chat:** Socket.io rooms (`/community` namespace, keyed by `groupId`) with AES-256-GCM encryption at rest, live Redis online member counts, and a Group Info drawer showing members, join date, shared interests, and matched event count.
+* **Hyperlocal Events & Feedback:** Browse matched upcoming, joined, and completed events with tag/type filters and sorting, RSVP (`join` / `leave`), and submit 1–5 star feedback after attending.
+* **Support Ticketing:** Submit categorized queries to administrators and track ticket status and responses.
 
-The platform ensures a safe, verified environment where users can chat with their group, attend events curated for their specific community, and receive support.
+### Admin Portal
+* **Dashboard & Activity Logs:** Overview metrics (registered users, ongoing events, completed events) alongside daily system activity logs.
+* **Group & Chat Moderation:** Paginated group explorer with open/closed filtering, member/event counts, and decrypted chat inspection.
+* **Event Hosting & Auto-Broadcast:** Create and list upcoming/past events. Hosting an event runs PostGIS group matching and broadcasts real-time `system` event alerts directly into matched group chat rooms via Socket.io.
+* **Support & Account Management:** Paginated Open/Closed support ticket queue with response/close workflows, plus paginated user and admin account search and deletion.
 
 ---
 
 ## Tech Stack
 
-**Core Stack**  
-![Express.js](https://img.shields.io/badge/Express.js-404D59?style=for-the-badge)
-![React](https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB) 
-![Node.js](https://img.shields.io/badge/Node.js-43853D?style=for-the-badge&logo=node.js&logoColor=white)  
-**(NEW)**    
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-316192?style=for-the-badge&logo=postgresql&logoColor=white)  
-**(PREVIOUSLY)**   
-![MongoDB](https://img.shields.io/badge/MongoDB-4EA94B?style=for-the-badge&logo=mongodb&logoColor=white)  
-
-**Styling & UI**  
-![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)
- 
-**Management & Tools**  
+**Backend & Data**  
 ![Bun](https://img.shields.io/badge/Bun-000000?style=for-the-badge&logo=bun&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-43853D?style=for-the-badge&logo=node.js&logoColor=white)
+![Express.js](https://img.shields.io/badge/Express.js-404D59?style=for-the-badge)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-316192?style=for-the-badge&logo=postgresql&logoColor=white)
+![PostGIS](https://img.shields.io/badge/PostGIS-2E7D32?style=for-the-badge)
+![Redis](https://img.shields.io/badge/Redis-DC382D?style=for-the-badge&logo=redis&logoColor=white)
 ![Socket.io](https://img.shields.io/badge/Socket.io-010101?style=for-the-badge&logo=socket.io&logoColor=white)
 ![JWT](https://img.shields.io/badge/JWT-000000?style=for-the-badge&logo=JSON%20web%20tokens&logoColor=white)
 
----
+**Frontend**  
+![React](https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)
+![Vite](https://img.shields.io/badge/Vite-646CFF?style=for-the-badge&logo=vite&logoColor=white)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)
+![TanStack Query](https://img.shields.io/badge/TanStack_Query-FF4154?style=for-the-badge&logo=reactquery&logoColor=white)
+![Zustand](https://img.shields.io/badge/Zustand-443E38?style=for-the-badge)
 
-## Architectural Evolution
-
-During the development lifecycle, ParallelMinds underwent a massive architectural refactor, moving from a NoSQL (MongoDB) document structure to a Relational (PostgreSQL) Spatial database.
-
-### 1. Migration: MongoDB → PostgreSQL
-Initially, MongoDB was chosen for its flexible schema. However, due to the complexity of the relationships specifically between Users, Groups, Events, Feedbacks, and Chat Logs maintaining data integrity became a significant challenge.
-
-* **Referential Integrity:** In MongoDB, ensuring that a user wasn't assigned to a non existent group required manual application layer checks. PostgreSQL’s Foreign Keys and `ON DELETE CASCADE` constraints now handle this automatically, ensuring zero orphaned data.
-* **Strict Data Validation:** The nature of mental health data requires precision. We moved from Mongoose Schemas to PostgreSQL Enums and Check Constraints (e.g., ensuring GAD-7 scores never exceed 21 at the database level), providing a stronger guarantee of data quality.
-* **Complex Joins:** The dashboard metrics required aggregating data across four different collections. PostgreSQL's optimized `JOIN` capabilities reduced what was previously 4 separate network calls into a single, high performance query.
-
-### 2. Moving Logic to the Database
-The most critical optimization was migrating the Matching Algorithm from the Node.js application layer to the Database layer.
-
-* **(PREVIOUSLY) The Problem:** The server would fetch all available groups into memory, loop through them in JavaScript, calculate distances, and compute similarity scores. This was an O(N) operation that choked the Node.js event loop as the dataset grew.
-* **(NEW) The Solution:** I rewrote the algorithm as a complex SQL Query utilizing PostGIS. Now, the database filters groups by distance using Spatial Indices (R-Tree) and calculates similarity scores on the fly. (Refer: [The Matching Engines](#the-matching-engines))
-* **The Result:** What used to take ~400ms in Node.js now takes ~15ms in PostgreSQL, as the data never leaves the database engine until the final match is found.
-
----
-
-## Key Features
-
-### General Architecture
-* **Package Management:** Built entirely using **Bun** for fast dependency management and script execution.
-* **Authentication:** Secure custom login system using **JWT** and HTTP only cookies for API verification.
-* **Route Protection:** All internal routes are wrapped in protected components ensuring only authenticated access.
-* **Performance:** All heavy data pages feature server side pagination.
-
-### Client Side
-The user journey is designed to be mandatory and linear to ensure data quality:
-1.  **Registration Flow:** New users must complete a registration form followed immediately by a **compulsory questionnaire** (PHQ-9, GAD-7, Interests, Recent Life Events).
-    * *Failsafe:* If the questionnaire is not successfully completed, the initial registration is rolled back to prevent "ghost" users.
-2.  **Intelligent Grouping:** Upon login, the system checks for existing group membership. If ungrouped, the algorithm runs automatically.
-3.  **Group Interaction:**
-    * **Realtime Chat:** Socket.io integration allows group members to chat (Room ID matches Group ID).
-    * **Group Metadata:** Users can see the group's average PHQ/GAD scores and common interests.
-4.  **Events & Feedback:** View upcoming events filtered by the group's central location, register, and provide feedback on past events.
-5.  **Support:** Integrated ticketing system to send queries to admins.
-
-### Admin Side
-* **Dashboard:** High level metrics (User count, Group count, Events).
-* **Group Management:** View groups, monitor chats, and remove disruptive users.
-* **Event Management:**
-    * CRUD operations for events.
-    * **Auto Broadcast:** Creating an event triggers an API call that instantly notifies relevant matched groups via their chat rooms.
-* **User Management:** Manage user accounts and admin privileges.
-
----
-
-## The Matching Engines
-
-### 1. Grouping Algorithm (PREVIOUSLY)
-*Legacy Node.js Implementation*
-
-The system originally calculated compatibility scores based on weighted vectors in the application layer.
-1.  **Normalization:** Scores normalized against total weight configuration.
-2.  **Geospatial Filtering:** Filtered groups within `cutoffDistance`.
-3.  **Similarity Calculation:** Used Jaccard Similarity for qualitative data.
-4.  **Weighted Scoring:**
-    $$TotalSimilarity = (P_{sim} \times W_{phq}) + (G_{sim} \times W_{gad}) + (L_{sim} \times W_{life}) + (I_{sim} \times W_{int})$$
-
-### 2. The SQL Based Matching Engine (NEW)
-*Current PostGIS Implementation*
-
-The core of ParallelMinds is now a set of optimized SQL queries that perform multi dimensional vector matching directly in the database.
-
-* **Spatial Filtering (PostGIS):** Instead of calculating the Haversine formula in code, we use `ST_DWithin`.
-    ```sql
-    WHERE ST_DWithin(group_location, user_location, 50000) -- 50km Radius
-    ```
-    This utilizes spatial indexing, allowing the DB to ignore 99% of groups instantly without loading them.
-
-* **Vector Similarity:** We calculate the intersection of interests directly in the query:
-    ```sql
-    (SELECT COUNT(*) FROM UNNEST(group.interests) INTERSECT SELECT COUNT(*) FROM UNNEST(user.interests))
-    ```
-
-* **Weighted Scoring:** The final selection uses a weighted formula injected directly into the `ORDER BY` clause:
-    $$Score = (Interest_{overlap} \times 0.4) + (Clinical_{delta} \times 0.3) + (LifeEvent_{match} \times 0.3)$$
-
----
-
-## Geospatial Infrastructure
-
-To achieve hyperlocal community building, we utilize a dual stack approach:
-
-1.  **Frontend (GeoApify):** We use the GeoApify API for address autocomplete and forward geocoding. When a user types their city, GeoApify converts it into precise `[Latitude, Longitude]` coordinates before the form is even submitted.
-2.  **Backend (PostGIS Extension):** Standard databases treat coordinates as simple numbers. We use the PostGIS extension for PostgreSQL to treat them as `GEOGRAPHY` types. This allows us to perform accurate earth curvature calculations.
+**Infrastructure & Geocoding**  
+![Docker](https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white)
+![GeoApify](https://img.shields.io/badge/GeoApify-0077B6?style=for-the-badge)
 
 ---
 
 ## System Architecture
 
 ```plaintext
-+----------------------+           +------------------------------------------+
-|      CLIENT SIDE     |           |              SERVER SIDE                 |
-|   (React + Docker)   |           |        (Node/Express + Docker)           |
-+----------+-----------+           +---------------------+--------------------+
-           |                                             |
-           | 1. HTTP Request (Axios)                     |
-           +-------------------------------------------->| [Auth Middleware]
-           |                                             | (JWT Validation)
-           | 2. Address Lookup (GeoApify)                |         |
-           +-----------------.                           |         v
-                             |                           | [Controllers]
-          (External API) <---+                           |         |
-                                                         |         | 3. SQL Query
-           | 3. WebSocket (Chat/Presence)                |         v
-           +-------------------------------------------->| +-------+------------------+
-                                                         | |  PostgreSQL + PostGIS    |
-                                                         | | (Spatial Indexing Engine)|
-                                                         | +-------+------------------+
-                                                         |         ^
-                                                         |         | 4. Cache/Count
-                                                         |         v
-                                                         | +-------+-------+
-                                                         | |     Redis     |
-                                                         | | (Online Count)|
-                                                         | +---------------+
+                          +------------------------------------+
+                          |        External API: GeoApify      |
+                          |   (Address Autocomplete & Geocode) |
+                          +--------+------------------+--------+
+                                   ^                  ^
+                                   |                  |
+   +-------------------------------+---+          +---+-------------------------------+
+   |       CLIENT PORTAL (Docker)      |          |       ADMIN PORTAL (Docker)       |
+   |   React + Vite  (client-web:5174) |          |   React + Vite  (admin-web:5173)  |
+   +--------+--------------------+-----+          +-----+--------------------+--------+
+            |                    |                      |                    |
+   HTTP/JWT |       Socket.io    |                      | Socket.io          | HTTP
+   Cookies  |     (/community)   |                      | (Event Alerts)     |
+            v                    v                      v                    v
+   +--------+--------------------+----------------------+---+     +----------+--------+
+   |           CLIENT API (Docker: client-api:4002)         |     |     ADMIN API     |
+   |   Express 5 + Socket.io + AES-256-GCM + Matching SQL   |     | (admin-api:4001)  |
+   +------------------+-------------------+-----------------+     +---------+---------+
+                      |                   |                                 |
+         Pipelines /  |                   | SQL + PostGIS                   | SQL + PostGIS
+         15s TTL Keys |                   | (ST_DWithin, GIST)              | (CTE Matching)
+                      v                   v                                 v
+             +--------+-------+   +-------+---------------------------------+-------+
+             |     Redis      |   |            PostgreSQL 15 + PostGIS              |
+             |  (redis:6379)  |   |                   (db:5432)                     |
+             | Online Presence|   |  Users, Groups, Events, Encrypted Chats, Logs   |
+             +----------------+   +------------------------+------------------------+
+                                                           ^
+                                                           |
+                                                  +--------+--------+
+                                                  |     pgAdmin     |
+                                                  | (pgadmin:5050)  |
+                                                  +-----------------+
+```
 
+---
+
+## Core Engineering Deep Dive
+
+### 1. PostGIS Spatial Matching Engines
+
+Address inputs on both portals are resolved to `[Longitude, Latitude]` via **GeoApify** autocomplete and stored in PostgreSQL as `GEOGRAPHY(POINT, 4326)` columns backed by **GIST spatial indexes** (`idx_users_location`, `idx_groups_centroid`, `idx_events_location`). Matching runs directly inside the database across two complementary engines:
+
+#### User → Support Group Matching (`client/backend/services/matching.js`)
+Filters open groups with available capacity within **50 km** via `ST_DWithin`, then ranks candidates by a 4-factor weighted compatibility score:
+
+$$Score = 0.3 \cdot \left(1 - \frac{|\text{avg\_phq} - \text{user\_phq}|}{27}\right) + 0.2 \cdot \left(1 - \frac{|\text{avg\_gad} - \text{user\_gad}|}{21}\right) + 0.2 \cdot \frac{|I_{\text{group}} \cap I_{\text{user}}|}{5} + 0.3 \cdot |L_{\text{group}} \cap L_{\text{user}}|$$
+
+```sql
+SELECT id,
+(
+    ($1 * (1 - (ABS(avg_phq_score - $2) / 27.0))) +
+    ($3 * (1 - (ABS(avg_gad_score - $4) / 21.0))) +
+    ($5 * (cardinality(ARRAY(SELECT UNNEST(shared_interests) INTERSECT SELECT UNNEST($6::text[]))) / 5.0)) +
+    ($7 * (cardinality(ARRAY(SELECT UNNEST(common_life_transitions) INTERSECT SELECT UNNEST($8::text[]))) / 1.0))
+) AS compatibility_score
+FROM groups
+WHERE ST_DWithin(centroid, ST_SetSRID(ST_MakePoint($9, $10), 4326), $11)
+  AND current_size < max_size
+  AND is_open = true
+ORDER BY compatibility_score DESC
+LIMIT 1;
+```
+
+#### Event → Support Groups Matching (`admin/backend/controllers/eventController.js`)
+When an admin hosts an event, a SQL **CTE** (`candidates` → `scored_groups`) filters groups within 50 km, computes **Jaccard Similarity** on interest and life-transition arrays alongside clinical severity range overlap, applies event-type-specific weights (`EVENT_TYPE_WEIGHTS`), and inserts all groups scoring $\ge 0.40$ directly into `event_recommendations`.
+
+### 2. AES-256-GCM Chat Encryption at Rest
+Because group chat messages contain sensitive mental-health conversations, messages are encrypted before persistence using Node's `crypto` module (`aes-256-gcm` with a 32-byte `ENCRYPTION_KEY`):
+* A fresh random **IV** is generated per message, storing `{ iv, encrypted_payload, auth_tag }` in `group_chat_messages`.
+* Decryption verifies the GCM authentication tag (`setAuthTag`) on read to guarantee both confidentiality and integrity.
+
+### 3. Redis Pipelined TTL Presence
+Live online member counts per support group are tracked without database writes or background cleanup cron jobs:
+* Connected clients emit a Socket.io `heartbeat` every **10 seconds**.
+* `handleHeartBeat` uses an `ioredis` **pipeline** to add the user to a group Set (`SADD group:{groupId}:online {userId}`) and refresh a **15-second self-expiring TTL** key (`SET user:{userId}:status "online" EX 15`).
+* `getOnlineUserCount` pipelines `EXISTS` checks across set members and lazily prunes expired users via `SREM`, keeping counts accurate even on abrupt disconnects.
+
+### 4. Transactional Concurrency Control
+Group placement on login runs inside an explicit PostgreSQL transaction (`BEGIN` / `COMMIT` / `ROLLBACK`). Updating group averages and member count uses an atomic conditional guard:
+```sql
+WHERE id = $5 AND current_size < max_size AND is_open = true
+```
+If concurrent logins compete for the final slot in a group, the losing transaction rolls back cleanly and returns `409 Conflict` instead of overfilling the group.
+
+### 5. Architectural Evolution: MongoDB → PostgreSQL
+ParallelMinds originally started on MongoDB, then migrated to PostgreSQL + PostGIS for three reasons:
+* **Referential Integrity & Schema Guarantees:** Foreign Keys (`ON DELETE CASCADE` / `ON DELETE SET NULL`), custom `ENUM` types (`severity_enum`, `event_category_enum`, `message_type_enum`, `support_ticket_status`, `log_event_enum`), `UNIQUE` / `CHECK` constraints (`rating >= 1 AND rating <= 5`), and an `AFTER INSERT` trigger (`delete_old_logs`) for daily log retention.
+* **Query Consolidation:** Multi-collection lookups were replaced by indexed `JOIN`s, `EXISTS` subqueries, and `Promise.all` parallel queries.
+* **Database-Level Matching:** Moving spatial filtering and scoring out of an $O(N)$ JavaScript loop in Node.js into GIST-indexed PostGIS queries reduced matching latency by **27.8×**.
+
+---
+
+## Performance & Benchmarks
+
+Benchmarked against **PostgreSQL 15 + PostGIS 3.3** and **Redis 7** on **10,000 synthetic support groups** distributed across 20 cities (238 groups within the 50 km query radius):
+
+| Workload | Metric | Result | Notes |
+| :--- | :--- | :--- | :--- |
+| **User → Group Matching (App-Layer JS)** | p50 / p95 (100 runs) | **101.61 ms / 118.28 ms** | Full fetch into Node.js + Haversine & weighted scoring in JS |
+| **User → Group Matching (PostGIS SQL)** | p50 / p95 (100 runs) | **3.66 ms / 5.61 ms** | **27.8× faster (96.4% lower latency)** via GIST index |
+| **Event → Groups CTE Matching + Insert** | p50 / p95 (50 runs) | **7.15 ms / 9.97 ms** | Matches 37 eligible groups & inserts into `event_recommendations` |
+| **AES-256-GCM Chat Encrypt + Decrypt** | Avg / Throughput (10k msgs) | **19.93 µs / 50,170 ops/sec** | ~120-byte messages with per-message random IV & GCM auth tag |
+| **Redis Presence: `handleHeartBeat`** | p50 / p95 (500 runs) | **0.75 ms / 1.34 ms** | Pipelined `SADD` + `SET EX 15` |
+| **Redis Presence: `getOnlineUserCount`** | p50 / p95 (500 runs) | **1.53 ms / 2.15 ms** | `SMEMBERS` + 10× pipelined `EXISTS` checks (10-member group) |
+
+**Query Plan (`EXPLAIN (ANALYZE, BUFFERS)` on `matchGroupSQL`):**
+* `Bitmap Index Scan on idx_groups_centroid` (GIST R-Tree) pruned **96.6%** of the table in **0.12 ms**, scanning only 338 bounding-box candidates out of 10,000 rows before exact 50 km filtering (238 rows).
+* Ranked the top candidate via `top-N heapsort` in **25 kB** of memory (`Planning Time: 0.45 ms`, `Execution Time: 4.12 ms`).
+
+---
+
+## Project Structure
+
+```text
+ParallelMinds/
+├── client/
+│   ├── backend/          # Client Express API, Socket.io chat, Redis presence, PostGIS user matching
+│   └── frontend/         # Client React + Vite + Tailwind app
+├── admin/
+│   ├── backend/          # Admin Express API, PostGIS event matching, moderation & support endpoints
+│   └── frontend/         # Admin React + Vite + Tailwind app
+├── config_templates/
+│   ├── init_schema.sql           # PostgreSQL + PostGIS schema, ENUMs, GIST indexes & triggers
+│   ├── env_examples.md           # Sample environment variables for all services
+│   └── docker-compose_example.md # Standalone infrastructure-only Compose reference
+└── docker-compose.yml    # Multi-container orchestration (db, redis, pgadmin, APIs, frontends)
 ```
 
 ---
 
 ## Getting Started
 
-The entire project is containerized. You do not need to install Node, Mongo, or Postgres locally. You only need Docker Desktop.
-
 ### Prerequisites
 
-* Docker & Docker Compose
-* Bun 
-* Node 
+* **Docker** & **Docker Compose**
+* *(Optional, for running without Docker)* **Bun** and **Node.js**
 
-### Installation
+### Run with Docker
 
 1. **Clone the repository**
+   ```bash
+   git clone https://github.com/CodeDevvv/ParallelMinds
+   cd ParallelMinds
+   ```
+
+2. **Configure environment variables**
+   Create a `.env` file in the project root with your database credentials, `JWT_SECRET_KEY`, 32-byte hex `ENCRYPTION_KEY`, `PGADMIN_DEFAULT_EMAIL`/`PASSWORD`, and `VITE_GEOAPIFY_API_KEY`. See `config_templates/env_examples.md` for reference values and key generation commands.
+
+3. **Start all services**
+   ```bash
+   docker compose up --build -d
+   ```
+
+   | Service | Purpose | Default URL / Port |
+   | :--- | :--- | :--- |
+   | `client-web` | Client Portal Frontend | `http://localhost:5174` |
+   | `client-api` | Client Backend + Socket.io | `http://localhost:4002` |
+   | `admin-web` | Admin Portal Frontend | `http://localhost:5173` |
+   | `admin-api` | Admin Backend | `http://localhost:4001` |
+   | `db` | PostgreSQL 15 + PostGIS | `localhost:5432` |
+   | `redis` | Redis (Presence Heartbeats) | `localhost:6379` |
+   | `pgadmin` | Database GUI | `http://localhost:5050` |
+
+4. **Initialize the database schema**
+   Open pgAdmin at `http://localhost:5050` (or connect via `psql`) and execute `config_templates/init_schema.sql` against the `parallelminds` database to create the PostGIS extension, tables, ENUMs, GIST indexes, and log-cleanup trigger.
+
+### Run Locally Without Docker (Optional)
+Start `db` and `redis` via Docker, then launch each service in its own terminal:
 ```bash
-git clone https://github.com/CodeDevvv/ParallelMinds
-cd ParallelMinds
+# Client Backend                # Client Frontend
+cd client/backend               cd client/frontend
+bun install && bun run server   bun install && bun run dev
+
+# Admin Backend                 # Admin Frontend
+cd admin/backend                cd admin/frontend
+bun install && bun run server   bun install && bun run dev
 ```
-2. **Run with Docker Compose**
-This spins up Postgres (with PostGIS), Redis, and pgAdmin.
-```bash
-docker-compose up -d
-```
-* Postgres: Port 5432
-* Redis: Port 6379
-* pgAdmin: http://localhost:5050 (Email: admin@admin.com / Pass: root)
-
-3. **Run Application** (Frontend & Backend)
-Open two terminals:
-
-**Terminal 1 (backend):**
-```bash
-cd server
-bun install
-bun run server
-```
-**Terminal 2 (frontend):**
-```bash
-cd client
-bun install
-bun run dev
-```
-
-4. **Configuration & Database Setup**
-
-* **Environment Variables:** Please refer to the `config_templates/env_examples.md` folder for sample `.env` configurations for both the Client and Admin portals.
-* **Infrastructure:** Check `config_templates/docker-compose_example.md` for specific Redis and PostgreSQL + PostGIS container settings.
-* **Database Schema:** Refer to `config_templates/init_schema.sql` for all table creation queries, including Enums and Triggers.
-
----
-
-## Contact
-
-**Author:** VIJAY S PATIL   
-**Email:** vijaypatil0516@gmail.com   
-**Project Link:** [https://github.com/yourusername/ParallelMinds](https://github.com/yourusername/ParallelMinds)

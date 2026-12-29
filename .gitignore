@@ -5,17 +5,16 @@
 .bun/
 
 ## Build & Production Output
-/dist
-/build
-/out
-/.output
-/.vercel
+dist/
+build/
+out/
+.output/
+.vercel/
 
 ## Caching & Development
-/.vite/
-client/frontend/.vite/
-/.cache/
-/coverage/
+.vite/
+.cache/
+coverage/
 *.log
 npm-debug.log*
 yarn-debug.log*
@@ -31,11 +30,8 @@ report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 
 ## Environment Variables
 .env
-.env.local
-.env.*.local
-.env.development
-.env.production
-.env.test
+.env.*
+!.env.example
 
 ## OS & IDE Configuration
 .DS_Store
@@ -51,12 +47,9 @@ Desktop.ini
 *.sublime-project
 *.sublime-workspace
 
-## Database, Documentation & Docker
+## Database & Personal Notes
 # Database scripts and exports
 queriesPLSQL.sql
-
-# Docker configuration
-docker-compose.yml
 
 # Personal notes and project management
 Tech.txt
